@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "live_llm: Tests, die eine laufende lokale Ollama-Instanz voraussetzen (RUN_LIVE_LLM=1)",
+]

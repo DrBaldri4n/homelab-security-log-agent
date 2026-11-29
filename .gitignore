@@ -1,0 +1,26 @@
+# Byte-compiled / cache / test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Virtual environments & IDEs
+.venv/
+venv/
+ENV/
+.vscode/
+.idea/
+
+# Local secrets, config & runtime logs/audit data
+.env
+*.pem
+*.key
+*.crt
+audit/
+*.jsonl
+*.log
+!data/sample_logs/*.log
+!data/sample_logs/*.json
