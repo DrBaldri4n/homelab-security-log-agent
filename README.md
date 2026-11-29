@@ -84,11 +84,3 @@ The agent separates **deterministic log parsing & correlation** from **LLM tool 
    ```bash
    RUN_LIVE_LLM=1 PYTHONPATH=src pytest -v
    ```
-
-## Preparing for GitHub Push
-
-Before pushing to GitHub, verify that no `.env` file, virtual environment, or runtime audit logs are tracked:
-
-```bash
-PYTHONPATH=src pytest -v && git status
-```
