@@ -530,7 +530,7 @@ def health() -> dict[str, str]:
 def overview() -> dict[str, Any]:
     ref_now = settings.get_reference_now()
     wazuh = parse_wazuh_alerts(
-        log_path=settings.log_source_dir / "wazuh_alerts.json",
+        log_path=settings.get_wazuh_log_path(),
         min_level=5,
         minutes=1440,
         top_n=6,
@@ -538,7 +538,7 @@ def overview() -> dict[str, Any]:
         now=ref_now,
     )
     npm = parse_npm_logs(
-        log_path=settings.log_source_dir / "npm_access.log",
+        log_path=settings.get_npm_log_path(),
         minutes=1440,
         status_filter=0,
         top_n=6,
@@ -548,6 +548,8 @@ def overview() -> dict[str, Any]:
     analysis = SecurityAnalysisEngine(
         log_dir=settings.log_source_dir,
         max_bytes=settings.log_tail_max_bytes,
+        wazuh_log_path=settings.get_wazuh_log_path(),
+        npm_log_path=settings.get_npm_log_path(),
     ).analyze(minutes=1440, min_level=5, now=ref_now)
 
     return {

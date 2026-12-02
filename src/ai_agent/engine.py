@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from ai_agent.parsers.nginx_proxy import NPM_LINE_RE, _sanitize_text
+from ai_agent.parsers.nginx_proxy import NPM_LINE_RE, _sanitize_text, resolve_npm_log_files
 from ai_agent.parsers.reader import iter_tail_lines
 
 DEFAULT_PLAYBOOKS_PATH = Path(__file__).resolve().parents[2] / "data" / "playbooks.json"
@@ -227,7 +227,8 @@ def load_normalized_npm_events(
     max_bytes: int = 8 * 1024 * 1024,
     now: datetime | None = None,
 ) -> list[NormalizedEvent]:
-    if not log_path.exists():
+    log_files = resolve_npm_log_files(log_path)
+    if not log_files:
         return []
 
     ref_now = now or datetime.now(timezone.utc)
@@ -235,7 +236,11 @@ def load_normalized_npm_events(
     target_ip = _validate_ip(ip_filter)
     events: list[NormalizedEvent] = []
 
-    lines, _ = iter_tail_lines(log_path, max_bytes=max_bytes)
+    per_file_budget = max(64 * 1024, max_bytes // len(log_files))
+    lines: list[str] = []
+    for file_path in log_files:
+        file_lines, _ = iter_tail_lines(file_path, max_bytes=per_file_budget)
+        lines.extend(file_lines)
     for raw in lines:
         line = raw.strip()
         if not line:
@@ -466,8 +471,12 @@ class SecurityAnalysisEngine:
         log_dir: Path,
         max_bytes: int = 8 * 1024 * 1024,
         playbooks_path: Path = DEFAULT_PLAYBOOKS_PATH,
+        wazuh_log_path: Path | None = None,
+        npm_log_path: Path | None = None,
     ) -> None:
         self.log_dir = log_dir
+        self.wazuh_log_path = wazuh_log_path or (log_dir / "wazuh_alerts.json")
+        self.npm_log_path = npm_log_path or (log_dir / "npm_access.log")
         self.max_bytes = max_bytes
         self.playbooks_path = playbooks_path
 
@@ -494,7 +503,7 @@ class SecurityAnalysisEngine:
         now: datetime | None = None,
     ) -> dict[str, Any]:
         wazuh_events = load_normalized_wazuh_events(
-            log_path=self.log_dir / "wazuh_alerts.json",
+            log_path=self.wazuh_log_path,
             minutes=minutes,
             min_level=min_level,
             ip_filter=ip_filter,
@@ -502,7 +511,7 @@ class SecurityAnalysisEngine:
             now=now,
         )
         npm_events = load_normalized_npm_events(
-            log_path=self.log_dir / "npm_access.log",
+            log_path=self.npm_log_path,
             minutes=minutes,
             ip_filter=ip_filter,
             only_suspicious=True,

@@ -59,7 +59,7 @@ def query_wazuh_alerts(
     ref_now = settings.get_reference_now()
 
     result = parse_wazuh_alerts(
-        log_path=settings.log_source_dir / "wazuh_alerts.json",
+        log_path=settings.get_wazuh_log_path(),
         min_level=safe_level,
         minutes=safe_minutes,
         keyword=safe_kw,
@@ -71,6 +71,8 @@ def query_wazuh_alerts(
     engine = SecurityAnalysisEngine(
         log_dir=settings.log_source_dir,
         max_bytes=settings.log_tail_max_bytes,
+        wazuh_log_path=settings.get_wazuh_log_path(),
+        npm_log_path=settings.get_npm_log_path(),
     )
     analysis = engine.analyze(
         minutes=safe_minutes,
@@ -106,7 +108,7 @@ def query_npm_logs(
     safe_top_n = max(1, min(int(top_n), 15))
 
     return parse_npm_logs(
-        log_path=settings.log_source_dir / "npm_access.log",
+        log_path=settings.get_npm_log_path(),
         minutes=safe_minutes,
         status_filter=safe_status,
         top_n=safe_top_n,
@@ -137,7 +139,7 @@ def investigate_ip(
     ref_now = settings.get_reference_now()
 
     wazuh_hits = parse_wazuh_alerts(
-        log_path=settings.log_source_dir / "wazuh_alerts.json",
+        log_path=settings.get_wazuh_log_path(),
         min_level=1,
         minutes=safe_minutes,
         keyword=normalized_ip,
@@ -146,7 +148,7 @@ def investigate_ip(
         now=ref_now,
     )
     npm_hits = parse_npm_logs(
-        log_path=settings.log_source_dir / "npm_access.log",
+        log_path=settings.get_npm_log_path(),
         minutes=safe_minutes,
         status_filter=0,
         client_ip=normalized_ip,
@@ -161,6 +163,8 @@ def investigate_ip(
     engine = SecurityAnalysisEngine(
         log_dir=settings.log_source_dir,
         max_bytes=settings.log_tail_max_bytes,
+        wazuh_log_path=settings.get_wazuh_log_path(),
+        npm_log_path=settings.get_npm_log_path(),
     )
     analysis = engine.analyze(
         minutes=safe_minutes,
