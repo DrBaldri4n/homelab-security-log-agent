@@ -7,11 +7,12 @@ import ollama
 
 from ai_agent.agent import run_agent
 from ai_agent.config import settings
+from ai_agent.engine import SecurityAnalysisEngine
 from ai_agent.parsers.nginx_proxy import parse_npm_logs
 from ai_agent.parsers.wazuh import parse_wazuh_alerts
 from ai_agent.schemas import AgentResponse, ChatRequest
 
-app = FastAPI(title="Homelab Security Log Agent", version="0.2.0")
+app = FastAPI(title="Homelab Security Log Agent", version="0.3.0")
 
 HTML_PAGE = r"""<!doctype html>
 <html lang="de">
@@ -80,7 +81,7 @@ HTML_PAGE = r"""<!doctype html>
     .sev-med { color: #fbbf24; }
     .sev-ok { color: #38bdf8; }
 
-    /* MITRE Strip */
+    /* MITRE & Triage Strip */
     .mitre-bar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
       background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
@@ -91,15 +92,12 @@ HTML_PAGE = r"""<!doctype html>
       padding: 3px 8px; border-radius: 6px; font-family: monospace; cursor: pointer;
     }
     .mitre-tag:hover { background: rgba(239, 68, 68, 0.25); }
-
-    /* Quick Prompts */
-    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-    .chip {
-      background: var(--card); border: 1px solid var(--border); color: var(--text);
-      padding: 7px 12px; border-radius: 999px; cursor: pointer; font-size: 0.83rem;
-      transition: border-color 0.15s, background 0.15s;
+    .triage-alert-pill {
+      margin-left: auto;
+      background: rgba(239, 68, 68, 0.2); color: #fecaca; border: 1px solid rgba(239, 68, 68, 0.5);
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; cursor: pointer;
     }
-    .chip:hover { border-color: var(--accent); background: var(--card-hover); }
+    .triage-alert-pill:hover { background: rgba(239, 68, 68, 0.32); }
 
     /* Chat Stream */
     #chat { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
@@ -128,7 +126,7 @@ HTML_PAGE = r"""<!doctype html>
       text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px;
     }
     .timeline {
-      list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid #334155;
+      list-style: none; margin: 0 0 10px 0; padding: 0 0 0 14px; border-left: 2px solid #334155;
       display: flex; flex-direction: column; gap: 6px;
     }
     .timeline li {
@@ -141,6 +139,49 @@ HTML_PAGE = r"""<!doctype html>
     }
     .timeline li.tl-wazuh::before { background: var(--red); }
     .timeline li.tl-npm::before { background: var(--amber); }
+
+    /* Collapsible Playbook Cards (P1 open, P2/P3 collapsed) */
+    .pb-section { margin-top: 12px; }
+    details.pb-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      margin-bottom: 8px; overflow: hidden;
+    }
+    details.pb-p1 { border-left: 4px solid var(--red); }
+    details.pb-p2 { border-left: 4px solid var(--amber); }
+    details.pb-p3 { border-left: 4px solid var(--accent); }
+    details.pb-card summary {
+      list-style: none; cursor: pointer; padding: 9px 12px;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      font-size: 0.85rem; font-weight: 600; user-select: none;
+    }
+    details.pb-card summary::-webkit-details-marker { display: none; }
+    details.pb-card summary:hover { background: var(--card-hover); }
+    .pb-prio {
+      font-family: monospace; font-size: 0.74rem; padding: 2px 7px; border-radius: 5px; font-weight: 700;
+    }
+    .pb-prio-P1 { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .pb-prio-P2 { background: rgba(245, 158, 11, 0.22); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.45); }
+    .pb-prio-P3 { background: rgba(56, 189, 248, 0.18); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.4); }
+    .pb-id { font-family: monospace; font-size: 0.75rem; color: var(--muted); font-weight: 400; }
+    .pb-toggle-hint { margin-left: auto; font-size: 0.74rem; color: var(--muted); font-weight: 400; }
+    .pb-body {
+      padding: 10px 12px 12px; border-top: 1px solid rgba(51, 65, 85, 0.7);
+      font-size: 0.82rem; background: rgba(15, 23, 42, 0.45);
+    }
+    .pb-facts {
+      font-family: monospace; font-size: 0.77rem; color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.75); padding: 6px 8px; border-radius: 6px; margin-bottom: 8px;
+    }
+    .pb-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+    .pb-steps li strong { color: #e2e8f0; }
+    .pb-mitigations {
+      margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      font-size: 0.74rem; color: var(--muted);
+    }
+    .pb-mit-tag {
+      font-family: monospace; background: rgba(34, 197, 94, 0.12); color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.3); padding: 2px 6px; border-radius: 4px;
+    }
 
     .kv-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -188,7 +229,7 @@ HTML_PAGE = r"""<!doctype html>
     <div class="topbar">
       <div>
         <h1>Homelab Security Log Agent <span class="badge-live" id="model-badge">Ollama SDK</span></h1>
-        <div class="sub">Deterministische Telemetrie-Analyse &amp; Korrelation für Wazuh SIEM &amp; Nginx Proxy Manager</div>
+        <div class="sub">Deterministische Telemetrie-Analyse, Korrelation &amp; NIST/MITRE-Playbooks für Wazuh &amp; NPM</div>
       </div>
       <button class="btn-ghost" type="button" onclick="loadOverview()">KPIs aktualisieren</button>
     </div>
@@ -219,6 +260,7 @@ HTML_PAGE = r"""<!doctype html>
     <div class="mitre-bar" id="mitre-bar">
       <span style="color:var(--muted);font-weight:600;">Erkannte MITRE ATT&amp;CK Techniken (24h):</span>
       <span id="mitre-tags">Lade...</span>
+      <span id="triage-pill-slot"></span>
     </div>
 
     <div id="chat"></div>
@@ -273,6 +315,42 @@ HTML_PAGE = r"""<!doctype html>
       return `<div class="kv-card"><strong>${escapeHtml(title)}</strong>${rows}</div>`;
     }
 
+    function renderPlaybooks(actions) {
+      if (!Array.isArray(actions) || !actions.length) return "";
+      let html = '<div class="pb-section"><div class="evidence-title">Priorisierte Handlungsempfehlungen (NIST SP 800-61 · P1 → P3)</div>';
+      for (const act of actions) {
+        const prio = ["P1", "P2", "P3"].includes(act.priority) ? act.priority : "P3";
+        const isOpen = prio === "P1" ? " open" : "";
+        const steps = act.steps || {};
+        const mits = Array.isArray(act.mitre_mitigations) ? act.mitre_mitigations : [];
+        const mitHtml = mits.length
+          ? `<div class="pb-mitigations"><span>MITRE Mitigations:</span>${mits.map(m => `<span class="pb-mit-tag">${escapeHtml(m)}</span>`).join("")}</div>`
+          : "";
+
+        html += `
+          <details class="pb-card pb-${prio.toLowerCase()}"${isOpen}>
+            <summary>
+              <span class="pb-prio pb-prio-${prio}">#${escapeHtml(act.triage_rank || "")} ${prio}</span>
+              <span>${escapeHtml(act.title || "")}</span>
+              <span class="pb-id">${escapeHtml(act.playbook_id || "")}</span>
+              <span class="pb-toggle-hint">${prio === "P1" ? "Sofort prüfen" : "Details öffnen"}</span>
+            </summary>
+            <div class="pb-body">
+              <div class="pb-facts">${escapeHtml(act.context_facts || "")}</div>
+              <ul class="pb-steps" style="list-style:none;padding-left:0;">
+                <li><strong>1. Prüfen (Verify):</strong> ${escapeHtml(steps["1_verify"] || "")}</li>
+                <li><strong>2. Eindämmen (Contain):</strong> ${escapeHtml(steps["2_contain"] || "")}</li>
+                <li><strong>3. Absichern (Harden):</strong> ${escapeHtml(steps["3_harden"] || "")}</li>
+              </ul>
+              ${mitHtml}
+            </div>
+          </details>
+        `;
+      }
+      html += "</div>";
+      return html;
+    }
+
     function renderEvidence(toolResults) {
       if (!Array.isArray(toolResults) || !toolResults.length) return "";
       let html = '<div class="evidence-box">';
@@ -295,6 +373,7 @@ HTML_PAGE = r"""<!doctype html>
         if (cards) {
           html += `<div class="kv-grid">${cards}</div>`;
         }
+        html += renderPlaybooks(res.recommended_actions);
       }
       html += "</div>";
       return html === '<div class="evidence-box"></div>' ? "" : html;
@@ -371,6 +450,15 @@ HTML_PAGE = r"""<!doctype html>
             `<span class="mitre-tag" onclick="askPreset('Welche Wazuh-Alerts und IPs gehören zu ${escapeHtml(label.split(" ")[0])}?')">${escapeHtml(label)} (${count})</span>`
           ).join(" ");
         }
+
+        const actions = Array.isArray(data.recommended_actions) ? data.recommended_actions : [];
+        const p1Count = actions.filter(a => a.priority === "P1").length;
+        const slot = document.getElementById("triage-pill-slot");
+        if (p1Count > 0) {
+          slot.innerHTML = `<span class="triage-alert-pill" onclick="askPreset('Welche Wazuh-Alerts ab Level 5 gab es in den letzten 24 Stunden?')">${p1Count}× P1 Sofortmaßnahme aktiv</span>`;
+        } else {
+          slot.innerHTML = "";
+        }
       } catch (e) {
         console.error(e);
       }
@@ -390,7 +478,14 @@ HTML_PAGE = r"""<!doctype html>
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message, history: history.slice(-2) }),
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data = {};
+        try {
+          data = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          appendMsg("assistant", `Serverfehler (HTTP ${res.status}): ${rawText.slice(0, 240) || res.statusText}`);
+          return;
+        }
         if (!res.ok) {
           const detailStr = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || res.statusText);
           appendMsg("assistant", "Fehler: " + detailStr);
@@ -450,10 +545,16 @@ def overview() -> dict[str, Any]:
         max_bytes=settings.log_tail_max_bytes,
         now=ref_now,
     )
+    analysis = SecurityAnalysisEngine(
+        log_dir=settings.log_source_dir,
+        max_bytes=settings.log_tail_max_bytes,
+    ).analyze(minutes=1440, min_level=5, now=ref_now)
+
     return {
         "model": settings.ollama_model,
         "wazuh": wazuh,
         "npm": npm,
+        "recommended_actions": analysis["recommended_actions"],
     }
 
 

@@ -65,3 +65,19 @@ def test_diagnose_unrouted_prompt_explains_level_comparison() -> None:
     assert "Quelle `Wazuh SIEM`" in msg
     assert "Zeitfenster `2 stunden`" in msg
     assert "ab Level 9" in msg
+
+
+def test_explicit_minutes_overrides_llm_misconversion() -> None:
+    from ai_agent.agent import _execute_tool_call, _extract_explicit_minutes
+
+    assert _extract_explicit_minutes("Welche Wazuh-Alerts ab Level 0 gab es in den letzten 7 minute?") == 7
+    assert _extract_explicit_minutes("Alerts in den letzten 2 Stunden?") == 120
+    assert _extract_explicit_minutes("Gab es heute Angriffe?") is None
+
+    _, clean_args = _execute_tool_call(
+        "query_wazuh_alerts",
+        {"minutes": 420, "min_level": 0},
+        explicit_minutes=7,
+    )
+    assert clean_args["minutes"] == 7
+    assert clean_args["min_level"] == 0

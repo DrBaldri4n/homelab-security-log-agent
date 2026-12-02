@@ -1,0 +1,290 @@
+{
+  "schema_version": "1.0",
+  "framework_reference": "NIST SP 800-61 Rev. 2 & MITRE ATT&CK Enterprise v16",
+  "specialized_playbooks": [
+    {
+      "id": "PB-SPEC-MALWARE",
+      "priority": "P1",
+      "category": "malware",
+      "mitre_prefixes": ["T1204"],
+      "mitre_mitigations": [
+        "M1049 - Antivirus/Antimalware",
+        "M1038 - Execution Prevention"
+      ],
+      "title": "Malware- oder YARA-Fund eindämmen",
+      "steps": {
+        "1_verify": "Prüfen, ob die automatische Quarantäne die gemeldete Datei bereits isoliert oder entfernt hat und ob im gleichen Zeitfenster ein Prozess- oder Container-Neustart stattfand.",
+        "2_contain": "Betroffene Quell-IP im Nginx Proxy Manager über eine Access List sowie auf der Host-Firewall sperren und den betroffenen Upload- oder Anwendungsdienst vorübergehend vom externen Zugriff trennen.",
+        "3_harden": "Upload-Verzeichnisse ohne Ausführungsrechte einbinden, betroffene Container mit schreibgeschütztem Root-Dateisystem betreiben und YARA-Regeln sowie Dateityp-Filter prüfen."
+      }
+    },
+    {
+      "id": "PB-SPEC-PERSISTENCE-FIM",
+      "priority": "P1",
+      "category": "persistence",
+      "secondary_categories": ["integrity"],
+      "mitre_prefixes": ["T1053", "T1565"],
+      "mitre_mitigations": [
+        "M1022 - Restrict File and Directory Permissions",
+        "M1047 - Audit"
+      ],
+      "title": "Unautorisierte Persistenz oder Dateiänderung prüfen",
+      "steps": {
+        "1_verify": "Geänderte Cronjobs, Startskripte oder Konfigurationsdateien gegen den letzten bekannten Soll-Stand oder das Backup vergleichen und vorausgegangene Logins im selben Zeitraum prüfen.",
+        "2_contain": "Unbekannte geplante Aufgaben deaktivieren, manipulierte Konfigurationsdateien aus einem vertrauenswürdigen Backup wiederherstellen und beteiligte Quell-IPs blockieren.",
+        "3_harden": "Konfigurationsverzeichnisse im Container schreibgeschützt einbinden, administrative Zugriffe auf Tailscale-VPN beschränken und File-Integrity-Monitoring für kritische Pfade aktiv halten."
+      }
+    },
+    {
+      "id": "PB-SPEC-BRUTEFORCE",
+      "priority": "P2",
+      "category": "credential_access",
+      "mitre_prefixes": ["T1110"],
+      "mitre_mitigations": [
+        "M1036 - Account Use Policies",
+        "M1031 - Network Intrusion Prevention"
+      ],
+      "title": "Brute-Force- oder Credential-Angriff stoppen",
+      "steps": {
+        "1_verify": "Kontrollieren, ob zwischen oder nach den Fehlversuchen ein erfolgreicher Login (z. B. Wazuh-Auth-Erfolg oder HTTP 200 auf Login-Endpunkte) von derselben Quell-IP stattgefunden hat.",
+        "2_contain": "Angreifende IP-Adresse im Reverse Proxy und auf der Host-Firewall blockieren; bei Verdacht auf einen erfolgreichen Login sofort Passwörter zurücksetzen und aktive Sitzungen beenden.",
+        "3_harden": "Fail2Ban-Sperren für den betroffenen Dienst prüfen, Passwort-Authentifizierung bei SSH deaktivieren und exponierte Web-Logins hinter SSO mit Zwei-Faktor-Authentifizierung schützen."
+      }
+    },
+    {
+      "id": "PB-SPEC-WEB-RECON",
+      "priority": "P3",
+      "category": "reconnaissance",
+      "mitre_prefixes": ["T1595"],
+      "mitre_mitigations": [
+        "M1031 - Network Intrusion Prevention",
+        "M1050 - Exploit Protection"
+      ],
+      "title": "Automatisiertes Web-Scanning bereinigen",
+      "steps": {
+        "1_verify": "Prüfen, ob einer der abgefragten sensiblen Pfade (z. B. Konfigurations-, Git- oder Admin-Endpunkte) jemals mit HTTP 200 beantwortet wurde.",
+        "2_contain": "Auffällige Scanner-IPs bei anhaltenden 403- oder 404-Spitzen über Nginx Proxy Manager Access Lists oder Fail2Ban blockieren.",
+        "3_harden": "Interne Verwaltungs-Endpunkte nicht öffentlich exponieren, Standard-Fehlerseiten ohne Versionshinweise ausliefern und Rate-Limiting im Reverse Proxy prüfen."
+      }
+    }
+  ],
+  "tactic_playbooks": [
+    {
+      "id": "PB-TAC-TA0043",
+      "tactic": "Reconnaissance",
+      "tactic_id": "TA0043",
+      "priority": "P3",
+      "mitre_mitigations": ["M1031 - Network Intrusion Prevention", "M1056 - Pre-compromise"],
+      "title": "Aufklärungs- und Scan-Aktivitäten bewerten",
+      "steps": {
+        "1_verify": "Ermitteln, welche externen Dienste und Domains gescannt wurden und ob dabei erreichbare Schwachstellen oder unerwartete Antworten aufgetreten sind.",
+        "2_contain": "Quell-IPs mit wiederholten automatisierten Probes im Reverse Proxy oder auf der Firewall sperren.",
+        "3_harden": "Öffentliche Angriffsfläche auf zwingend benötigte Subdomains reduzieren und nicht benötigte Ports geschlossen halten."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0042",
+      "tactic": "Resource Development",
+      "tactic_id": "TA0042",
+      "priority": "P3",
+      "mitre_mitigations": ["M1056 - Pre-compromise"],
+      "title": "Externe Vorbereitungsindikatoren prüfen",
+      "steps": {
+        "1_verify": "Prüfen, ob gemeldete externe Domains, Zertifikate oder IP-Reputations-Treffer bereits Verbindungen zu eigenen Diensten aufgebaut haben.",
+        "2_contain": "Verdächtige Gegenstellen auf Firewall- oder DNS-Ebene blockieren, falls ausgehende oder eingehende Zugriffe sichtbar sind.",
+        "3_harden": "Threat-Intelligence-Listen in Wazuh aktuell halten und ausgehende Verbindungen von Containern auf benötigte Ziele begrenzen."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0001",
+      "tactic": "Initial Access",
+      "tactic_id": "TA0001",
+      "priority": "P2",
+      "mitre_mitigations": ["M1031 - Network Intrusion Prevention", "M1048 - Application Isolation and Sandboxing"],
+      "title": "Ersten Zugriffsversuch auf exponierte Dienste untersuchen",
+      "steps": {
+        "1_verify": "Prüfen, über welchen Einstiegspunkt (Reverse Proxy, VPN, Mail oder Upload) der Zugriffsversuch erfolgte und ob er erfolgreich war.",
+        "2_contain": "Beteiligte Quell-IPs blockieren und verwundbare oder nicht benötigte öffentliche Endpunkte vorübergehend deaktivieren.",
+        "3_harden": "Sicherheitsupdates für betroffene Web-Anwendungen einspielen und administrative Oberflächen ausschließlich über VPN zugänglich machen."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0002",
+      "tactic": "Execution",
+      "tactic_id": "TA0002",
+      "priority": "P1",
+      "mitre_mitigations": ["M1038 - Execution Prevention", "M1048 - Application Isolation and Sandboxing"],
+      "title": "Verdächtige Code- oder Befehlsausführung eindämmen",
+      "steps": {
+        "1_verify": "Identifizieren, welcher Benutzer, Container oder Dienst den gemeldeten Prozess gestartet hat und ob weitere Kindprozesse erzeugt wurden.",
+        "2_contain": "Betroffenen Container anhalten oder vom Netzwerk isolieren und zugehörige externe Quell-IPs sofort auf der Firewall sperren.",
+        "3_harden": "Container ohne Root-Rechte und mit minimalen Linux-Capabilities betreiben sowie Schreibrechte im Dateisystem einschränken."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0003",
+      "tactic": "Persistence",
+      "tactic_id": "TA0003",
+      "priority": "P1",
+      "mitre_mitigations": ["M1022 - Restrict File and Directory Permissions", "M1018 - User Account Management"],
+      "title": "Dauerhafte Einnistung im System unterbinden",
+      "steps": {
+        "1_verify": "Prüfen, ob neue Benutzerkonten, SSH-Keys, Systemd-Units, Cronjobs oder Docker-Volumes angelegt oder verändert wurden.",
+        "2_contain": "Unautorisierte Persistenz-Einträge entfernen, kompromittierte Zugangsdaten rotieren und betroffene Container aus sauberen Images neu aufsetzen.",
+        "3_harden": "Zentrale System- und Konfigurationspfade über Wazuh FIM überwachen und Schreibzugriffe auf Startmechanismen strikt begrenzen."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0004",
+      "tactic": "Privilege Escalation",
+      "tactic_id": "TA0004",
+      "priority": "P1",
+      "mitre_mitigations": ["M1026 - Privileged Account Management", "M1038 - Execution Prevention"],
+      "title": "Unzulässige Rechteausweitung stoppen",
+      "steps": {
+        "1_verify": "Nachvollziehen, welcher Prozess oder Account erhöhte Rechte angefordert hat und ob Sudo-, SUID- oder Container-Privilegien betroffen sind.",
+        "2_contain": "Betroffene Sitzungen sofort beenden, temporäre Berechtigungen entziehen und den betroffenen Dienst oder Container isolieren.",
+        "3_harden": "Prinzip der minimalen Rechte durchsetzen, privilegierte Container vermeiden und Sicherheitsupdates für Kernel und Laufzeitumgebung einspielen."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0005",
+      "tactic": "Defense Evasion",
+      "tactic_id": "TA0005",
+      "priority": "P1",
+      "mitre_mitigations": ["M1022 - Restrict File and Directory Permissions", "M1047 - Audit"],
+      "title": "Umgehung von Schutz- oder Logging-Mechanismen prüfen",
+      "steps": {
+        "1_verify": "Kontrollieren, ob Logdateien geleert, Sicherheitsdienste (Wazuh, Fail2Ban, Firewall) gestoppt oder verschleierte Payloads verwendet wurden.",
+        "2_contain": "Deaktivierte Sicherheitsdienste wiederherstellen, manipulierte Konfigurationen zurücksetzen und beteiligte externe IPs blockieren.",
+        "3_harden": "Logs zusätzlich zentral sichern und Schutzfunktionen gegen Beendigung durch unprivilegierte Benutzer absichern."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0006",
+      "tactic": "Credential Access",
+      "tactic_id": "TA0006",
+      "priority": "P2",
+      "mitre_mitigations": ["M1036 - Account Use Policies", "M1032 - Multi-factor Authentication"],
+      "title": "Zugriff auf Zugangsdaten und Secrets verhindern",
+      "steps": {
+        "1_verify": "Prüfen, ob Zugriffe auf Passwortdateien, Umgebungsvariablen, Token-Speicher oder Login-Schnittstellen erfolgreich waren.",
+        "2_contain": "Quell-IP sperren und potenziell abgegriffene Passwörter, API-Tokens oder Session-Cookies umgehend erneuern.",
+        "3_harden": "Zwei-Faktor-Authentifizierung erzwingen, Secret-Dateien mit restriktiven Dateirechten versehen und Brute-Force-Schutz schärfen."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0007",
+      "tactic": "Discovery",
+      "tactic_id": "TA0007",
+      "priority": "P3",
+      "mitre_mitigations": ["M1030 - Network Segmentation", "M1047 - Audit"],
+      "title": "Interne System- und Netzwerkerkundung bewerten",
+      "steps": {
+        "1_verify": "Prüfen, ob die Erkundungsaktivität von einem externen Scanner oder bereits von einem internen Prozess bzw. Container ausging.",
+        "2_contain": "Bei externer Quelle IP blockieren; bei interner Quelle den auslösenden Dienst isolieren und auf vorherigen Einbruch prüfen.",
+        "3_harden": "Docker-Netzwerke nach Diensten trennen, damit ein einzelner Container nicht das gesamte interne Netz einsehen kann."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0008",
+      "tactic": "Lateral Movement",
+      "tactic_id": "TA0008",
+      "priority": "P1",
+      "mitre_mitigations": ["M1030 - Network Segmentation", "M1026 - Privileged Account Management"],
+      "title": "Seitliche Ausbreitung im Netzwerk stoppen",
+      "steps": {
+        "1_verify": "Ermitteln, zwischen welchen Hosts, Subnets oder Containern ungewöhnliche Anmelde- oder Verbindungsversuche stattgefunden haben.",
+        "2_contain": "Netzwerkverbindung des betroffenen Segments oder Containers sofort trennen und gemeinsam genutzte Zugangsdaten invalidieren.",
+        "3_harden": "Strikte Netzwerksegmentierung zwischen öffentlichen Reverse-Proxy-Diensten, internen Apps und Management-Zugängen umsetzen."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0009",
+      "tactic": "Collection",
+      "tactic_id": "TA0009",
+      "priority": "P2",
+      "mitre_mitigations": ["M1057 - Data Loss Prevention", "M1022 - Restrict File and Directory Permissions"],
+      "title": "Ungewöhnliche Datensammlung oder Archivierung prüfen",
+      "steps": {
+        "1_verify": "Prüfen, ob ungewöhnlich viele Dateien gelesen, exportiert oder in temporären Archiven zusammengefasst wurden.",
+        "2_contain": "Betroffenen Benutzer- oder Dienstzugriff sperren und neu erstellte temporäre Archive auf unbefugte Inhalte untersuchen.",
+        "3_harden": "Leserechte auf sensible Datenverzeichnisse auf das notwendige Minimum reduzieren und Zugriffe protokollieren."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0011",
+      "tactic": "Command and Control",
+      "tactic_id": "TA0011",
+      "priority": "P1",
+      "mitre_mitigations": ["M1031 - Network Intrusion Prevention", "M1037 - Filter Network Traffic"],
+      "title": "Verdächtige Steuerungskommunikation unterbrechen",
+      "steps": {
+        "1_verify": "Prüfen, welcher lokale Prozess oder Container periodische Verbindungen zu der gemeldeten Ziel-IP oder Domain aufbaut.",
+        "2_contain": "Ziel-IP und Domain sofort auf der Firewall blockieren und den verursachenden Container oder Dienst isolieren.",
+        "3_harden": "Ausgehenden Netzwerkverkehr (Egress) für Server-Dienste auf bekannte Update- und Paketquellen einschränken."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0010",
+      "tactic": "Exfiltration",
+      "tactic_id": "TA0010",
+      "priority": "P1",
+      "mitre_mitigations": ["M1037 - Filter Network Traffic", "M1057 - Data Loss Prevention"],
+      "title": "Möglichen Datenabfluss sofort eindämmen",
+      "steps": {
+        "1_verify": "Nachvollziehen, welche Datenmengen an welches externe Ziel übertragen wurden und welcher Dienst den Transfer ausgelöst hat.",
+        "2_contain": "Externe Zieladresse umgehend blockieren, betroffenen Dienst vom Netz nehmen und verwendete Zugangsdaten rotieren.",
+        "3_harden": "Egress-Filterung verschärfen und große ausgehende Datentransfers außerhalb geplanter Backup-Fenster überwachen."
+      }
+    },
+    {
+      "id": "PB-TAC-TA0040",
+      "tactic": "Impact",
+      "tactic_id": "TA0040",
+      "priority": "P1",
+      "mitre_mitigations": ["M1053 - Data Backup", "M1031 - Network Intrusion Prevention"],
+      "title": "Verfügbarkeits- oder Integritätsschaden begrenzen",
+      "steps": {
+        "1_verify": "Prüfen, ob Dienste überlastet, Dateien verschlüsselt/gelöscht oder Ressourcen gezielt erschöpft wurden.",
+        "2_contain": "Angreifende Quell-IPs sperren, Rate-Limits aktivieren und im Fall von Datenmanipulation unveränderliche Backups prüfen.",
+        "3_harden": "Regelmäßige Offline-/Offsite-Backups testen und Ressourcenlimits für Container sowie Reverse-Proxy-Anfragen festlegen."
+      }
+    }
+  ],
+  "severity_fallbacks": {
+    "P1": {
+      "id": "PB-FALLBACK-P1",
+      "priority": "P1",
+      "title": "Kritischen Sicherheitsvorfall ohne MITRE-Zuordnung prüfen",
+      "mitre_mitigations": ["M1047 - Audit"],
+      "steps": {
+        "1_verify": "Vollständige Regelbeschreibung und betroffene Systemkomponente des hochstufigen Wazuh-Alerts prüfen.",
+        "2_contain": "Falls eine externe Quell-IP beteiligt ist, diese auf der Firewall sperren und den betroffenen Dienst auf weitere Auffälligkeiten kontrollieren.",
+        "3_harden": "Wazuh-Regel bei wiederkehrenden echten Vorfällen um passende MITRE-Tags ergänzen oder bei Fehlalarmen gezielt feinjustieren."
+      }
+    },
+    "P2": {
+      "id": "PB-FALLBACK-P2",
+      "priority": "P2",
+      "title": "Erhöhte Sicherheitsauffälligkeit untersuchen",
+      "mitre_mitigations": ["M1047 - Audit"],
+      "steps": {
+        "1_verify": "Zeitliche Häufung und beteiligte Quell-IPs oder Dienste über Wazuh- und Reverse-Proxy-Logs abgleichen.",
+        "2_contain": "Wiederholt auffällige Quell-IPs im Reverse Proxy oder über Fail2Ban begrenzen.",
+        "3_harden": "Zugriffsregeln und Protokollierung des betroffenen Dienstes überprüfen."
+      }
+    },
+    "P3": {
+      "id": "PB-FALLBACK-P3",
+      "priority": "P3",
+      "title": "Niedrigstufige Auffälligkeit beobachten",
+      "mitre_mitigations": ["M1047 - Audit"],
+      "steps": {
+        "1_verify": "Prüfen, ob es sich um einmaliges Internet-Rauschen oder den Beginn einer längeren Scan-Serie handelt.",
+        "2_contain": "Bei Einzelereignissen ohne Folgeaktivität zunächst beobachten; bei steigender Wiederholungsrate IP blockieren.",
+        "3_harden": "Alert-Schwellwerte und Log-Filter regelmäßig auf Signal-Rausch-Verhältnis prüfen."
+      }
+    }
+  }
+}

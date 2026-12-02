@@ -20,10 +20,12 @@ COPY src ./src
 COPY scripts ./scripts
 COPY tests ./tests
 COPY pyproject.toml .env.example ./
+COPY data/playbooks.json ./data/playbooks.json
 
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh \
     && mkdir -p /app/data/sample_logs /app/audit \
+    && python3 /app/scripts/generate_sample_logs.py \
     && useradd --system --uid 10001 --create-home appuser \
     && chown -R appuser:appuser /app /entrypoint.sh
 

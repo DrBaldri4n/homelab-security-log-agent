@@ -2,6 +2,7 @@ import ipaddress
 from typing import Any
 
 from ai_agent.config import settings
+from ai_agent.engine import SecurityAnalysisEngine
 from ai_agent.parsers.nginx_proxy import parse_npm_logs
 from ai_agent.parsers.wazuh import parse_wazuh_alerts
 
@@ -55,16 +56,30 @@ def query_wazuh_alerts(
         safe_level = max(0, min(raw_level, 15))
     safe_minutes = max(1, min(int(minutes), 43200))
     safe_top_n = max(1, min(int(top_n), 15))
+    ref_now = settings.get_reference_now()
 
-    return parse_wazuh_alerts(
+    result = parse_wazuh_alerts(
         log_path=settings.log_source_dir / "wazuh_alerts.json",
         min_level=safe_level,
         minutes=safe_minutes,
         keyword=safe_kw,
         top_n=safe_top_n,
         max_bytes=settings.log_tail_max_bytes,
-        now=settings.get_reference_now(),
+        now=ref_now,
     )
+
+    engine = SecurityAnalysisEngine(
+        log_dir=settings.log_source_dir,
+        max_bytes=settings.log_tail_max_bytes,
+    )
+    analysis = engine.analyze(
+        minutes=safe_minutes,
+        min_level=safe_level,
+        keyword=safe_kw,
+        now=ref_now,
+    )
+    result["recommended_actions"] = analysis["recommended_actions"]
+    return result
 
 
 def query_npm_logs(
@@ -143,6 +158,17 @@ def investigate_ip(
     combined_events = list(wazuh_hits.get("timeline_events", [])) + list(npm_hits.get("timeline_events", []))
     timeline = _build_compressed_timeline(combined_events, limit=8)
 
+    engine = SecurityAnalysisEngine(
+        log_dir=settings.log_source_dir,
+        max_bytes=settings.log_tail_max_bytes,
+    )
+    analysis = engine.analyze(
+        minutes=safe_minutes,
+        min_level=1,
+        ip_filter=normalized_ip,
+        now=ref_now,
+    )
+
     return {
         "ip": normalized_ip,
         "minutes": safe_minutes,
@@ -164,6 +190,7 @@ def investigate_ip(
             "paths": npm_hits.get("top_paths", {}),
             "user_agents": npm_hits.get("top_user_agents", {}),
         },
+        "recommended_actions": analysis["recommended_actions"],
     }
 
 

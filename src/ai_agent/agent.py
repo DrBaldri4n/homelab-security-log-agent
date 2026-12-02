@@ -21,7 +21,7 @@ from ai_agent.tools import (
 SYSTEM_PROMPT = (
     "Du bist ein Security-Analyst-Assistent für Homelab-Logs. "
     "WICHTIG: Beantworte Fragen zu Logs, Alerts, Diensten oder IPs NIEMALS nur aus dem Chatverlauf – "
-    "rufe IMMER zuerst ein Tool auf, um frische Daten zu laden! "
+    "auch wenn eine vorherige Abfrage leer war, rufe bei geändertem Level, Zeitfenster oder Keyword IMMER zuerst ein Tool auf! "
     "Zeitfenster-Regel für minutes: Wenn bereits Minuten genannt sind, übernimm die Zahl direkt ('2 Minuten' -> minutes=2, '30 Minuten' -> minutes=30). "
     "Rechne nur Stunden/Tage um ('1 Stunde' -> 60, '2 Stunden' -> 120, '24 Stunden'/'heute' -> 1440, '7 Tage' -> 10080). "
     "Level-Regel für query_wazuh_alerts: Setze min_level NUR, wenn im Prompt ein Level genannt wird ('ab Level X' -> X, 'höher als Level X' -> X+1). Sonst weglassen! "
@@ -30,7 +30,9 @@ SYSTEM_PROMPT = (
     "Nutze query_npm_logs für Nginx Proxy Manager (NPM), Web-Requests, HTTP-Statuscodes oder Domains. "
     "Nutze investigate_ip NUR für die Detailanalyse einer einzelnen bekannten IP-Adresse. "
     "Antworte nach dem Tool-Ergebnis IMMER auf Deutsch, kurz und übersichtlich in maximal 4 Stichpunkten "
-    "(höchstes Level zuerst, Client-IPs sind die Absender, nichts erfinden) plus maximal 2 knappen nächsten Prüfschritten."
+    "(höchstes Level zuerst, Client-IPs sind die Absender, nichts erfinden). "
+    "Wenn recommended_actions im Tool-Ergebnis enthalten sind, erkläre in 2 knappen Sätzen, "
+    "womit zuerst begonnen werden sollte (P1 vor P2 vor P3) und welche Eindämmung ansteht – erfinde KEINE Shell-Befehle."
 )
 
 NO_TOOL_GUIDANCE = (
@@ -43,10 +45,15 @@ NO_TOOL_GUIDANCE = (
     "3. **Einzelne IP über beide Logs prüfen** (konkrete IPv4/IPv6-Adresse nennen):\n"
     "   → *„Analysiere IP 198.51.100.42 zeitlich in Wazuh und NPM“*"
 )
+
+
 def _diagnose_unrouted_prompt(user_message: str, model_reply: str) -> str:
     """Erklärt dynamisch, welche Signale erkannt wurden und warum kein Tool ausgelöst wurde."""
     msg = user_message.strip()
     low = msg.lower()
+
+    if any(g in low for g in ("hallo", "hi", "hey", "hilfe", "help", "was kann ich", "wie funktioniert")):
+        return NO_TOOL_GUIDANCE
 
     detected: list[str] = []
     reasons: list[str] = []
@@ -88,7 +95,6 @@ def _diagnose_unrouted_prompt(user_message: str, model_reply: str) -> str:
     if not reasons:
         reasons.append("Das Modell konnte die Anfrage nicht eindeutig einem der 3 Werkzeuge zuordnen und hat keinen Tool-Call erzeugt.")
 
-    # Konkreten Formulierungsvorschlag bauen
     time_phrase = f"in den letzten {time_match.group(1)} {time_match.group(2)}" if time_match else "in den letzten 24 Stunden"
     if ip_match:
         suggestions.append(f"„Analysiere IP {ip_match.group(0)} zeitlich in Wazuh und NPM“")
@@ -115,6 +121,25 @@ def _diagnose_unrouted_prompt(user_message: str, model_reply: str) -> str:
     return "\n".join(lines)
 
 
+def _compact_tool_result_for_llm(result: dict[str, Any]) -> dict[str, Any]:
+    """Verdichtet Tool-Ergebnisse für Qwen2.5:3B, während die Web-UI das vollständige JSON behält."""
+    compact = {k: v for k, v in result.items() if k != "timeline_events"}
+    actions = compact.get("recommended_actions")
+    if isinstance(actions, list):
+        compact["recommended_actions"] = [
+            {
+                "triage_rank": a.get("triage_rank"),
+                "priority": a.get("priority"),
+                "title": a.get("title"),
+                "context_facts": a.get("context_facts"),
+                "verify": (a.get("steps") or {}).get("1_verify"),
+                "contain": (a.get("steps") or {}).get("2_contain"),
+            }
+            for a in actions[:4]
+        ]
+    return compact
+
+
 SDK_TOOLS = [query_wazuh_alerts, query_npm_logs, investigate_ip]
 
 
@@ -128,12 +153,40 @@ def build_messages(user_message: str, history: list[HistoryMessage] | None = Non
     return messages
 
 
-def _execute_tool_call(name: str, raw_args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+TIME_UNIT_RE = re.compile(
+    r"\b(\d+)\s*(minute|minuten|min|stunde|stunden|std|tag|tage|tagen)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _extract_explicit_minutes(user_message: str) -> int | None:
+    """Extrahiert explizite Zeitangaben deterministisch, damit Tippfehler ('7 minute') nicht als 7h (420m) gedeutet werden."""
+    m = TIME_UNIT_RE.search(user_message)
+    if not m:
+        return None
+    amount = int(m.group(1))
+    unit = m.group(2).lower()
+    if unit.startswith("min"):
+        mins = amount
+    elif unit.startswith("std") or unit.startswith("stunde"):
+        mins = amount * 60
+    else:
+        mins = amount * 1440
+    return max(1, min(mins, 43200))
+
+
+def _execute_tool_call(
+    name: str,
+    raw_args: dict[str, Any],
+    explicit_minutes: int | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     fn = AVAILABLE_TOOLS.get(name)
     if fn is None:
         return {"error": f"Nicht freigegebenes Tool angefordert: {name}"}, {}
     valid_params = set(inspect.signature(fn).parameters.keys())
     clean_args = {k: v for k, v in raw_args.items() if k in valid_params}
+    if explicit_minutes is not None and "minutes" in valid_params:
+        clean_args["minutes"] = explicit_minutes
     try:
         return fn(**clean_args), clean_args
     except (TypeError, ValueError) as exc:
@@ -183,20 +236,23 @@ def run_agent(
 
     messages.append(first_msg.model_dump(exclude_none=True))
 
+    explicit_minutes = _extract_explicit_minutes(user_message)
+
     for call in tool_calls[:2]:
         fn_name = call.function.name
         raw_args = dict(call.function.arguments or {})
-        result, clean_args = _execute_tool_call(fn_name, raw_args)
+        result, clean_args = _execute_tool_call(fn_name, raw_args, explicit_minutes=explicit_minutes)
 
         tools_used.append({"tool": fn_name, "args": clean_args})
         tool_results.append({"tool": fn_name, "args": clean_args, "result": result})
         log_audit_event("tool_call", {"tool": fn_name, "raw_args": raw_args, "args": clean_args, "result": result})
 
+        llm_payload = _compact_tool_result_for_llm(result)
         messages.append(
             {
                 "role": "tool",
                 "tool_name": fn_name,
-                "content": json.dumps(result, ensure_ascii=False),
+                "content": json.dumps(llm_payload, ensure_ascii=False),
             }
         )
 
