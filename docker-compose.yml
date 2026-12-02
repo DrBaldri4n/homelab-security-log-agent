@@ -1,22 +1,58 @@
 services:
-  security-log-agent:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: homelab-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: homelab-ollama-pull
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Pulling ${OLLAMA_MODEL:-qwen2.5:3b}..."
+        ollama pull "${OLLAMA_MODEL:-qwen2.5:3b}"
+        echo "Model ready."
+    restart: "no"
+
+  homelab-security-agent:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: homelab-security-log-agent
+    container_name: homelab-security-agent
     restart: unless-stopped
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8501:8501"
     environment:
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       OLLAMA_TIMEOUT_S: ${OLLAMA_TIMEOUT_S:-90}
       LOG_SOURCE_DIR: /app/data/sample_logs
       LOG_TAIL_MAX_BYTES: ${LOG_TAIL_MAX_BYTES:-8388608}
       AUDIT_LOG_PATH: /app/audit/agent_audit.jsonl
+      PLAYBOOKS_DIR: /app/playbooks
       GENERATE_LOGS_ON_START: "1"
       LOG_SCALE: ${LOG_SCALE:-1}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     volumes:
-      - ./audit:/app/audit
+      - audit_data:/app/audit
+      - ./playbooks:/app/playbooks:ro
+
+volumes:
+  audit_data:
+  ollama_models:

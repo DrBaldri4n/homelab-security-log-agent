@@ -1,4 +1,4 @@
-# Homelab Security Log Agent
+# Homelab Security Agent
 
 A lightweight, local-first AI security analyst assistant built with Python, FastAPI, Docker, and the official **Ollama Python SDK**. It queries, filters, and chronologically correlates operational security telemetry from **Wazuh SIEM** and **Nginx Proxy Manager (NPM)** using deterministic log parsers and structured tool calling.
 
@@ -8,7 +8,7 @@ The agent separates **deterministic log parsing & correlation** from **LLM tool 
 
 ```text
 +--------------------+      +-----------------------+      +-------------------------+
-|  Wazuh alerts.json |      |  NPM access.log       |      |  Local / Remote Ollama  |
+|  Wazuh alerts.json |      |  NPM access.log       |      |  Containerized Ollama   |
 |  (Read-Only Tail)  |      |  (Read-Only Tail)     |      |  (e.g. qwen2.5:3b)      |
 +---------+----------+      +-----------+-----------+      +------------+------------+
           |                             |                               ^
@@ -45,25 +45,19 @@ The agent separates **deterministic log parsing & correlation** from **LLM tool 
 
 ## Quickstart with Docker (Recommended)
 
-1. **Ensure Ollama is running locally and pull a tool-capable model:**
-   ```bash
-   ollama pull qwen2.5:3b
-   ```
-
-2. **Build and start the container (automatically generates fresh sample logs relative to current UTC time):**
+1. **Build and start the stack (starts Ollama, pulls `qwen2.5:3b`, and generates fresh sample logs):**
    ```bash
    docker compose up --build -d
    ```
+   *(Note: On the first run, Docker downloads the `ollama/ollama` image (~3.4 GB) and pulls `qwen2.5:3b` (~2 GB) into a persistent volume, which may take a few minutes depending on your connection. If a large image download times out, simply re-run `docker compose up --build -d`—Docker resumes using cached layers. You can monitor the model download with `docker logs -f homelab-ollama-pull`.)*
 
-3. **Open the Web UI:**
-   Visit `[http://127.0.0.1:8501](http://127.0.0.1:8501)` in your browser.
+2. **Open the Web UI:**
+   Visit `http://127.0.0.1:8501` in your browser once `homelab-security-agent` is up.
 
-4. **Stop and clean up:**
+3. **Stop and clean up:**
    ```bash
    docker compose down
    ```
-
-*(Note: If `host.docker.internal` does not resolve on your Linux Docker setup, set `OLLAMA_BASE_URL=[http://172.17.0.1:11434](http://172.17.0.1:11434)` in a local `.env` file or in your shell before running `docker compose up`.)*
 
 ## Local Development & Testing (Without Docker)
 
